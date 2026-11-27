@@ -8,11 +8,16 @@
 #define COUNT(array) (sizeof(array) / sizeof((array)[0]))
 #define THISCALL __attribute__((thiscall))
 
-static const float collections_speed __attribute__((used)) = 10.0f;
+// Settings from RE6.UISpeedTweaks.ini next to BH6.exe (see load_settings); speeds are 1..max.
+static float collections_speed __attribute__((used)) = 5.0f; // [Collection] TransitionSpeed
+static int menu_speed = 4;                                   // [Menu] AnimationSpeed
+static float frame_speed = 4.0f;                             // [Menu] TransitionFadeSpeed
+static BOOL auto_confirm = TRUE;                             // [Dialog] AutoConfirmSingleOK
+static BOOL skip_save_wait = TRUE;                           // [Save] SkipMessageWait
 // Collections constants the game reads by absolute address, scaled from their originals.
-static const float collections_select_rate = 5.0f * collections_speed; // was [0x1504bac] 5.0
-static const float collections_fade_time = 2.0f / collections_speed;   // was [0x1507978] 2.0
-static const float collections_spin_step = 0.3f * collections_speed;   // was [0x1508334] 0.3
+static float collections_select_rate; // was [0x1504bac] 5.0
+static float collections_fade_time;   // was [0x1507978] 2.0
+static float collections_spin_step;   // was [0x1508334] 0.3
 typedef void (THISCALL *SchedulerPauseFn)(BYTE *, int);
 typedef BYTE (THISCALL *FadeUpdateFn)(BYTE *);
 
@@ -66,7 +71,6 @@ static void absolute_operand(BYTE out[8], const char *opcode, const float *value
 // by running their per-frame function (vtable +0x20, no stack arguments) menu_speed times
 // a frame. The extra calls see no new input, so a press acts once.
 // Collections (uIdSpecial04-06), save, alert, loading and in-game HUD run once a frame.
-static const int menu_speed = 10;
 typedef void (THISCALL *MoveFn)(BYTE *);
 typedef struct {
     uintptr_t vtable;
@@ -158,7 +162,7 @@ static BOOL take_repeat_lock(void)
 
 static void move_repeated(BYTE *unit, uintptr_t move)
 {
-    if (TlsGetValue(repeating_slot)) {
+    if (menu_speed <= 1 || TlsGetValue(repeating_slot)) {
         ((MoveFn)move)(unit);
         return;
     }
@@ -253,12 +257,10 @@ static BOOL reappeared(const BYTE *unit)
 }
 
 // Screen-to-screen fades (Campaign or Extra Content to their sub-menus) do not run on the
-// units above, so around a transition the whole frame clock also runs FRAME_SPEED times
+// units above, so around a transition the whole frame clock also runs frame_speed times
 // faster, for a budget of game time: a fade-out after a press, then a fade-in when the next
 // screen shows within FADE_PENDING_MS of that press. The budget is spent at the faster rate,
 // so the speed-up ends by itself once that much game time has passed.
-// ponytail: 4x, not menu_speed: a 10x test coincided with black backgrounds and frame drops.
-#define FRAME_SPEED 4.0f
 #define FADE_OUT_SECONDS 0.8f
 #define FADE_IN_SECONDS 0.5f
 #define FADE_PENDING_MS 3000
@@ -286,8 +288,8 @@ static void __attribute__((used)) scale_frame_time(BYTE *main_system, float *sec
 {
     if (fade_budget <= 0.0f)
         return;
-    *seconds *= FRAME_SPEED;
-    *(float *)(main_system + 0x70) *= FRAME_SPEED;
+    *seconds *= frame_speed;
+    *(float *)(main_system + 0x70) *= frame_speed;
     fade_budget -= *seconds;
 }
 
@@ -363,7 +365,7 @@ static void THISCALL move_fade_fast(BYTE *fade)
 }
 
 // Menu transitions (panel intros, camera moves) play on scheduler units; they repeat in the
-// same transition window. Collections schedulers already run at collections_speed or faster.
+// same transition window. Schedulers already sped up (Collections) are left alone.
 static const MenuMove schedulers[] = {
     {0x16dbac0, 0xf2dca0}, // uScheduler
     {0x150ecd8, 0xf2dca0}, // uCamScheduler
@@ -389,7 +391,7 @@ static void THISCALL move_scheduler_fast(BYTE *scheduler)
         // Panel intros are about 50 frames long; looping backgrounds (Continue, Chapter
         // Select) are hundreds, so only short timelines repeat.
         if (menu_active() && in_transition() && scheduler_length(scheduler) <= INTRO_FRAMES &&
-            *(const float *)(scheduler + 0x4c) < collections_speed)
+            *(const float *)(scheduler + 0x4c) <= 1.0f)
             move_repeated(scheduler, schedulers[i].move);
         else
             ((MoveFn)schedulers[i].move)(scheduler);
@@ -440,7 +442,70 @@ typedef struct {
 
 static const char zero_xmm0[] = "\x0f\x57\xc0\x90\x90\x90\x90\x90";
 
-static BOOL install(void)
+// ---- Settings ----
+
+static char settings_path[MAX_PATH];
+
+static const char default_settings[] =
+    "; RE6 UI Speed Tweaks settings. Speeds are multipliers; 1 plays at the original speed.\r\n"
+    "\r\n"
+    "[Menu]\r\n"
+    "; Menu screen entrance and exit animations (1-10).\r\n"
+    "AnimationSpeed=4\r\n"
+    "; Fades between menu screens, such as Campaign to Chapter Select (1-4).\r\n"
+    "TransitionFadeSpeed=4\r\n"
+    "\r\n"
+    "[Collection]\r\n"
+    "; Collections animations: entrance, tab changes and the figure viewer (1-10).\r\n"
+    "TransitionSpeed=5\r\n"
+    "\r\n"
+    "[Dialog]\r\n"
+    "; Confirm messages that have a single OK button (0 = off, 1 = on).\r\n"
+    "AutoConfirmSingleOK=1\r\n"
+    "\r\n"
+    "[Save]\r\n"
+    "; Skip the fixed wait of save and load messages (0 = off, 1 = on).\r\n"
+    "SkipMessageWait=1\r\n";
+
+static int read_setting(const char *section, const char *key, int fallback, int low, int high)
+{
+    int value = (int)GetPrivateProfileIntA(section, key, fallback, settings_path);
+    return value < low ? low : value > high ? high : value;
+}
+
+// Reads RE6.UISpeedTweaks.ini next to BH6.exe, writing the defaults there when it is missing.
+// Out-of-range values are clamped.
+static void load_settings(void)
+{
+    DWORD length = GetModuleFileNameA(NULL, settings_path, MAX_PATH);
+    char *slash = length && length < MAX_PATH ? strrchr(settings_path, '\\') : NULL;
+    if (!slash)
+        return; // keep the defaults
+    strcpy(slash + 1, "RE6.UISpeedTweaks.ini");
+    if (GetFileAttributesA(settings_path) == INVALID_FILE_ATTRIBUTES) {
+        HANDLE file = CreateFileA(settings_path, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (file != INVALID_HANDLE_VALUE) {
+            DWORD written;
+            WriteFile(file, default_settings, sizeof default_settings - 1, &written, NULL);
+            CloseHandle(file);
+        }
+    }
+    menu_speed = read_setting("Menu", "AnimationSpeed", 4, 1, 10);
+    frame_speed = (float)read_setting("Menu", "TransitionFadeSpeed", 4, 1, 4);
+    collections_speed = (float)read_setting("Collection", "TransitionSpeed", 5, 1, 10);
+    auto_confirm = read_setting("Dialog", "AutoConfirmSingleOK", 1, 0, 1);
+    skip_save_wait = read_setting("Save", "SkipMessageWait", 1, 0, 1);
+}
+
+// ---- Install ----
+
+typedef struct {
+    const Patch *items;
+    size_t count;
+    BOOL enabled;
+} PatchGroup;
+
+static BOOL game_matches(void)
 {
     if ((uintptr_t)GetModuleHandleW(NULL) != GAME_BASE)
         return FALSE;
@@ -448,25 +513,73 @@ static BOOL install(void)
     if (dos->e_magic != IMAGE_DOS_SIGNATURE)
         return FALSE;
     const IMAGE_NT_HEADERS32 *pe = (const void *)(GAME_BASE + dos->e_lfanew);
-    if (pe->Signature != IMAGE_NT_SIGNATURE ||
-        pe->FileHeader.Machine != IMAGE_FILE_MACHINE_I386 ||
-        pe->FileHeader.TimeDateStamp != GAME_TIMESTAMP ||
-        pe->OptionalHeader.SizeOfImage != 0x14a1000)
+    return pe->Signature == IMAGE_NT_SIGNATURE && pe->FileHeader.Machine == IMAGE_FILE_MACHINE_I386 &&
+           pe->FileHeader.TimeDateStamp == GAME_TIMESTAMP && pe->OptionalHeader.SizeOfImage == 0x14a1000;
+}
+
+static void write_patch(const Patch *patch)
+{
+    if (!patch->call_target) {
+        memcpy((void *)patch->address, patch->replacement, patch->size);
+        return;
+    }
+    BYTE call[] = {0xe8, 0, 0, 0, 0, 0x90, 0x90, 0x90};
+    uint32_t displacement = patch->call_target - (patch->address + 5);
+    memcpy(call + 1, &displacement, sizeof displacement);
+    memcpy((void *)patch->address, call, patch->size);
+}
+
+// Every enabled patch must match the original bytes before any is written.
+static BOOL apply_groups(const PatchGroup *groups, size_t count)
+{
+    for (size_t g = 0; g < count; ++g)
+        for (size_t i = 0; groups[g].enabled && i < groups[g].count; ++i)
+            if (memcmp((void *)groups[g].items[i].address, groups[g].items[i].expected, groups[g].items[i].size))
+                return FALSE;
+    BOOL ok = TRUE;
+    for (size_t g = 0; g < count; ++g) {
+        for (size_t i = 0; groups[g].enabled && i < groups[g].count; ++i) {
+            const Patch *patch = &groups[g].items[i];
+            DWORD protection, previous;
+            if (!VirtualProtect((void *)patch->address, patch->size, PAGE_EXECUTE_READWRITE, &protection)) {
+                ok = FALSE;
+                continue;
+            }
+            write_patch(patch);
+            if (!VirtualProtect((void *)patch->address, patch->size, protection, &previous))
+                OutputDebugStringA("RE6 UI Speed Tweaks: page protection could not be restored.");
+            FlushInstructionCache(GetCurrentProcess(), (void *)patch->address, patch->size);
+        }
+    }
+    return ok;
+}
+
+static BOOL install(void)
+{
+    if (!game_matches())
         return FALSE;
 
+    collections_select_rate = 5.0f * collections_speed;
+    collections_fade_time = 2.0f / collections_speed;
+    collections_spin_step = 0.3f * collections_speed;
     static BYTE select_rate[8], fade_time[8], spin_step[8];
     absolute_operand(select_rate, "\xf3\x0f\x10\x15", &collections_select_rate);
     absolute_operand(fade_time, "\xf3\x0f\x10\x05", &collections_fade_time);
     absolute_operand(spin_step, "\xf3\x0f\x58\x05", &collections_spin_step);
-    const Patch patches[] = {
-        // The type-2 arm of the alert dispatcher takes the game's OK path.
+
+    // The type-2 arm of the alert dispatcher takes the game's OK path.
+    static const Patch confirm[] = {
         PATCH(0x969869, "\x74\x3c", "\x90\x90"),
-        // Keep the storage completion checks and clear the independent UI timers.
+    };
+    // Keep the storage completion checks and clear the independent UI timers.
+    static const Patch save_wait[] = {
         PATCH(0x540ff2, "\xf3\x0f\x10\x05\x6c\x7d\x50\x01", zero_xmm0),
         PATCH(0x54102b, "\xf3\x0f\x10\x05\x98\x73\x50\x01", zero_xmm0),
         PATCH(0x541235, "\xf3\x0f\x10\x05\x6c\x7d\x50\x01", zero_xmm0),
         PATCH(0x465957, "\xf3\x0f\x10\x05\x98\x73\x50\x01", zero_xmm0),
         PATCH(0x9e5263, "\xf3\x0f\x10\x05\x98\x73\x50\x01", zero_xmm0),
+    };
+    const Patch collections[] = {
         // Collections schedulers for the room, camera (including tab moves), and figure viewer.
         CALL_PATCH(0x9f70bc, "\xe8\x8f\x52\x53\x00", start_collections_animation),
         CALL_PATCH(0x9f8606, "\xe8\x45\x3d\x53\x00", start_collections_animation),
@@ -491,19 +604,23 @@ static BOOL install(void)
         DELTA_PATCH(0x9fbecd),
         {0x9f8561, "\xf3\x0f\x58\x05\x34\x83\x50\x01", spin_step, 8, 0},
         CALL_PATCH(0x9f7177, "\xf3\x0f\x5c\x80\x34\x02\x01\x00", subtract_collections_delta),
-        // The main loop's two frame-time stores (fixed and variable step).
+    };
+    // The main loop's two frame-time stores (fixed and variable step).
+    static const Patch frame_time[] = {
         CALL_PATCH(0x510774, "\xf3\x0f\x11\x81\x34\x02\x01\x00", store_frame_time_ecx),
         CALL_PATCH(0x511294, "\xf3\x0f\x11\x86\x34\x02\x01\x00", store_frame_time_esi),
+    };
+    const PatchGroup groups[] = {
+        {confirm, COUNT(confirm), auto_confirm},
+        {save_wait, COUNT(save_wait), skip_save_wait},
+        {collections, COUNT(collections), collections_speed > 1.0f},
+        {frame_time, COUNT(frame_time), frame_speed > 1.0f},
     };
     if (memcmp((void *)0x96985c, "\x8b\x0d\x84\x73\x7b\x01\xe8\xf9\xbd\xae\xff\x85\xc3", 13) ||
         memcmp((void *)0x9698b4, "\x5c\x98\x96\x00", 4) ||
         memcmp((void *)0x9f99eb, "\xc7\x87\x60\x02\x00\x00\x1e\x00\x00\x00", 10) ||
         memcmp((void *)0xf2dce6, "\xf3\x0f\x10\x46\x4c\xf3\x0f\x59\x46\x20", 10))
         return FALSE;
-
-    for (size_t i = 0; i < COUNT(patches); ++i)
-        if (memcmp((void *)patches[i].address, patches[i].expected, patches[i].size))
-            return FALSE;
     for (size_t i = 0; i < COUNT(menu_moves); ++i)
         if (*(const uintptr_t *)(menu_moves[i].vtable + 0x20) != menu_moves[i].move)
             return FALSE;
@@ -512,40 +629,7 @@ static BOOL install(void)
             return FALSE;
     if (*(const uintptr_t *)(FADE_VTABLE + 0x20) != FADE_MOVE)
         return FALSE;
-
-    DWORD protection[COUNT(patches)];
-    size_t writable = 0;
-    for (; writable < COUNT(patches); ++writable) {
-        const Patch *patch = &patches[writable];
-        if (!VirtualProtect((void *)patch->address, patch->size,
-                            PAGE_EXECUTE_READWRITE, &protection[writable]))
-            break;
-    }
-
-    BOOL ready = writable == COUNT(patches);
-    if (ready) {
-        for (size_t i = 0; i < COUNT(patches); ++i) {
-            const Patch *patch = &patches[i];
-            if (!patch->call_target) {
-                memcpy((void *)patch->address, patch->replacement, patch->size);
-                continue;
-            }
-            BYTE call[] = {0xe8, 0, 0, 0, 0, 0x90, 0x90, 0x90};
-            uint32_t displacement = patch->call_target - (patch->address + 5);
-            memcpy(call + 1, &displacement, sizeof displacement);
-            memcpy((void *)patch->address, call, patch->size);
-        }
-    }
-
-    while (writable) {
-        const Patch *patch = &patches[--writable];
-        DWORD previous;
-        if (!VirtualProtect((void *)patch->address, patch->size, protection[writable], &previous))
-            OutputDebugStringA("RE6 UI Speed Tweaks: page protection could not be restored.");
-        if (ready)
-            FlushInstructionCache(GetCurrentProcess(), (void *)patch->address, patch->size);
-    }
-    return ready && install_menu_moves();
+    return apply_groups(groups, COUNT(groups)) && install_menu_moves();
 }
 
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID reserved)
@@ -554,8 +638,14 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID reserved)
     (void)reserved;
     if (reason != DLL_PROCESS_ATTACH)
         return TRUE;
-    const char *status = install() ? "RE6 UI Speed Tweaks: installed.\n"
-                                   : "RE6 UI Speed Tweaks: unsupported game build or patch conflict.\n";
+    load_settings();
+    char status[256];
+    wsprintfA(status,
+              "RE6 UI Speed Tweaks: %s.\r\n"
+              "Menu AnimationSpeed=%d TransitionFadeSpeed=%d, Collection TransitionSpeed=%d, "
+              "AutoConfirmSingleOK=%d, SkipMessageWait=%d\r\n",
+              install() ? "installed" : "unsupported game build or patch conflict", menu_speed,
+              (int)frame_speed, (int)collections_speed, auto_confirm, skip_save_wait);
     OutputDebugStringA(status);
     HANDLE log = CreateFileA("RE6.UISpeedTweaks.log", GENERIC_WRITE, FILE_SHARE_READ, NULL,
                              CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
