@@ -6,17 +6,22 @@ Steam판 바이오하자드 6용 ASI 모드입니다. OK 버튼이 하나인 메
 
 [English](README.md)
 
+## 지원 환경
+
+Steam PC판 바이오하자드 6(`BH6.exe` 1.0.6.165, 2013-05-17 빌드)과, 게임 폴더의 ASI 파일을 불러오는 32비트 ASI 로더가 필요합니다. Windows와 Wine에서 동작합니다. 다른 버전의 게임에서는 아무것도 바꾸지 않고, 로그에 그 사실을 남깁니다.
+
 ## 설치
 
-1. Steam에서 바이오하자드 6을 우클릭하고 **관리 → 로컬 파일 보기**를 선택하세요.
-2. 게임을 종료한 상태에서 `RE6.UISpeedTweaks.asi`를 `BH6.exe` 옆에 복사하세요. 게임 폴더에 x86 ASI 로더가 필요합니다.
-3. 게임을 실행하세요. `BH6.exe` 옆의 `RE6.UISpeedTweaks.log`에서 모드가 적용됐는지 확인할 수 있습니다.
+1. 게임을 종료하세요.
+2. Steam에서 바이오하자드 6을 우클릭하고 **관리 → 로컬 파일 보기**를 선택하세요.
+3. 압축 파일 안의 `RE6.UISpeedTweaks.asi`와 `RE6.UISpeedTweaks.ini`를 `BH6.exe` 옆에 복사하세요. 업데이트할 때 설정을 바꿔 둔 `RE6.UISpeedTweaks.ini`가 있다면 기존 파일을 그대로 두세요.
+4. 게임을 실행하세요. `BH6.exe` 옆의 `RE6.UISpeedTweaks.log`에서 모드가 적용됐는지와 읽은 설정값을 확인할 수 있습니다.
 
-모드를 제거하려면 게임을 종료하고 `RE6.UISpeedTweaks.asi`를 삭제하세요.
+압축 파일에는 ASI 로더가 들어 있지 않습니다. 아직 쓰고 있지 않다면 [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)의 **Win32**용 `dinput8.dll`을 `BH6.exe` 옆에 넣으세요. 이미 `dinput8.dll`이 있다면 덮어쓰지 말고 먼저 백업하세요.
 
 ## 설정
 
-모드를 넣고 게임을 처음 실행하면 `BH6.exe` 옆에 `RE6.UISpeedTweaks.ini`가 만들어집니다. 메모장 같은 텍스트 편집기로 열어 값을 바꾼 뒤 게임을 다시 실행하세요. 속도는 배수이고, `1`이면 원래 속도입니다.
+텍스트 편집기로 `RE6.UISpeedTweaks.ini`를 고친 뒤 게임을 다시 실행하세요. 파일이 없으면 모드가 기본값으로 만듭니다. 속도는 배수이고, `1`이면 원래 속도입니다.
 
 | 섹션 | 항목 | 기본값 | 범위 | 바꾸는 것 |
 |---|---|---|---|---|
@@ -33,6 +38,20 @@ Steam판 바이오하자드 6용 ASI 모드입니다. OK 버튼이 하나인 메
 - Chapter Select, Skill Settings, Agent Hunt, The Mercenaries 같은 메뉴를 처음 열 때는 게임이 데이터를 불러옵니다. 이 대기 시간은 줄지 않습니다.
 - Continue와 Skill Settings 화면은 원래 애니메이션 속도로 재생합니다.
 
+## 제거
+
+게임을 종료하고 `RE6.UISpeedTweaks.asi`를 삭제하세요. `.ini`와 `.log` 파일도 지워도 됩니다. 이 모드는 게임 실행 파일이나 세이브 파일을 바꾸지 않습니다.
+
 ## 빌드
 
-PATH에 i686 MinGW-w64 컴파일러를 추가한 뒤 [영문 README의 빌드 명령](README.md#build)을 실행하세요.
+Python 3.10 이상과 `i686-w64-mingw32-gcc`가 필요합니다.
+
+```sh
+python3 build.py
+```
+
+결과물은 `dist/RE6-UI-Speed-Tweaks-1.0.0.zip`에 만들어집니다. 빌드에는 게임이 필요 없습니다.
+
+## 라이선스
+
+[MIT](LICENSE)
