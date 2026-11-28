@@ -8,7 +8,7 @@ An ASI mod for the Steam version of Resident Evil 6. It confirms messages that h
 
 ## Supported environment
 
-The Steam PC version of Resident Evil 6 (`BH6.exe` 1.0.6.165, built 2013-05-17) with a 32-bit ASI loader that loads ASI files from the game folder. It works in a Windows or Wine installation. On other game builds the mod makes no changes, and its log says so.
+The current Steam PC version of Resident Evil 6, 1.1.0 (Complete, updated 28 February 2023), whose `BH6.exe` reports file version 1.0.6.165. The 1.0.6 executable from before that update has the same code and also works. A 32-bit ASI loader that loads ASI files from the game folder is required. It works in a Windows or Wine installation. On older patches and other builds the mod makes no changes, and its log says so.
 
 ## Installation
 
