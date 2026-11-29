@@ -8,7 +8,7 @@ An ASI mod for the Steam version of Resident Evil 6. It confirms messages that h
 
 ## Supported environment
 
-The Steam PC version of Resident Evil 6, 1.0.6 or 1.1.0, with a 32-bit ASI loader that loads ASI files from the game folder. It works in a Windows or Wine installation. On older patches and other builds the mod makes no changes, and its log says so.
+The Steam PC version of Resident Evil 6, 1.0.6 or 1.1.0, with a 32-bit ASI loader that loads ASI files from the game folder. It works in a Windows or Wine installation. If the mod cannot find what a feature needs in the game, it leaves that feature off, and its log says so.
 
 ## Installation
 
@@ -50,7 +50,7 @@ Requires Python 3.10+ and `i686-w64-mingw32-gcc`:
 python3 build.py
 ```
 
-The package is written to `dist/RE6-UI-Speed-Tweaks-1.0.0.zip`. Building does not need the game.
+The package is written to `dist/RE6-UI-Speed-Tweaks-1.1.0.zip`. Building does not need the game.
 
 ## License
 

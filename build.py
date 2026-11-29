@@ -4,7 +4,7 @@ from pathlib import Path
 import hashlib, re, subprocess, zipfile
 
 ROOT = Path(__file__).resolve().parent
-VERSION = '1.0.0'
+VERSION = '1.1.0'
 NAME = 'RE6.UISpeedTweaks'
 
 
@@ -22,7 +22,7 @@ def main():
     asi = build / f'{NAME}.asi'
     subprocess.run(['i686-w64-mingw32-gcc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-shared',
                     '-static-libgcc', '-Wl,--no-insert-timestamp', str(ROOT / 'src/ui_speed_tweaks.c'),
-                    '-o', str(asi)], check=True)
+                    str(ROOT / 'src/resolve.c'), '-o', str(asi)], check=True)
     ini = ROOT / f'{NAME}.ini'
     if ini.read_bytes() != embedded_defaults():
         raise SystemExit(f'{ini.name} differs from the defaults in src/ui_speed_tweaks.c')
