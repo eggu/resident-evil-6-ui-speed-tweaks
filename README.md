@@ -50,7 +50,7 @@ Requires Python 3.10+ and `i686-w64-mingw32-gcc`:
 python3 build.py
 ```
 
-The package is written to `dist/RE6-UI-Speed-Tweaks-1.1.0.zip`. Building does not need the game.
+The package is written to `dist/RE6-UI-Speed-Tweaks-1.1.1.zip`. Building does not need the game.
 
 ## License
 

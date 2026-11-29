@@ -20,7 +20,6 @@ static Addresses game;
 // Collections constants the game reads by absolute address, scaled from their originals.
 static float collections_select_rate; // originally 5.0
 static float collections_fade_time;   // originally 2.0
-static float collections_spin_step;   // originally 0.3
 typedef void (THISCALL *SchedulerPauseFn)(BYTE *, int);
 typedef BYTE (THISCALL *FadeUpdateFn)(BYTE *);
 
@@ -506,7 +505,6 @@ static BOOL install_collections(void)
 {
     collections_select_rate = 5.0f * collections_speed;
     collections_fade_time = 2.0f / collections_speed;
-    collections_spin_step = 0.3f * collections_speed;
     Patch patches[24];
     size_t n = 0;
     // Collections schedulers for the room, camera (including tab moves), and figure viewer.
@@ -515,7 +513,7 @@ static BOOL install_collections(void)
     // Selection interpolation and fade durations are independent of the schedulers.
     patches[n++] = operand_patch(game.select_load, &collections_select_rate);
     patches[n++] = operand_patch(game.fade_time_load, &collections_fade_time);
-    patches[n++] = operand_patch(game.spin_add, &collections_spin_step);
+    // ponytail: the figure viewer's idle auto-rotate (spin_add) keeps its normal speed.
     for (size_t i = 0; i < 2; ++i)
         patches[n++] = call_patch(game.fade_calls[i], 5, update_collections_fade);
     for (size_t i = 0; i < 7; ++i)

@@ -4,7 +4,7 @@ from pathlib import Path
 import hashlib, re, subprocess, zipfile
 
 ROOT = Path(__file__).resolve().parent
-VERSION = '1.1.0'
+VERSION = '1.1.1'
 NAME = 'RE6.UISpeedTweaks'
 
 
